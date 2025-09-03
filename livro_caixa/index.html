@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Livro Caixa</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#3498db">
+<link rel="apple-touch-icon" href="icon-192.png">
+
+<!-- Chart.js e Plugins -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
+<!-- XLSX -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<!-- jsPDF -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+/* ====== ESTILOS ====== */
+body { font-family: Arial, sans-serif; margin:0; padding:12px; background:#f2f4f7; }
+h1 { text-align:center; font-size:1.3em; margin:10px 0; }
+.resumo { display:flex; justify-content:space-around; flex-wrap:wrap; gap:10px; margin:10px 0 15px; }
+.resumo div { flex:1; min-width:120px; text-align:center; background:#fff; padding:10px; border-radius:10px; box-shadow:0 2px 5px rgba(0,0,0,0.08); }
+.receita{ color:#27ae60; font-weight:bold; } .despesa{ color:#c0392b; font-weight:bold; } .saldo{ font-weight:bold; }
+#escolhaTipo button{ width:48%; margin:1%; padding:12px; font-size:1em; border-radius:10px; border:none; background:#3498db; color:#fff; cursor:pointer; }
+#formTransacao{ display:none; flex-direction:column; background:#fff; padding:10px; border-radius:10px; box-shadow:0 2px 5px rgba(0,0,0,0.08); margin:10px 0; }
+#formTransacao input, #formTransacao select, #formTransacao button{ margin:5px 0; padding:10px; font-size:1em; border-radius:8px; border:1px solid #ddd; }
+#formTransacao button{ background:#27ae60; color:#fff; border:none; cursor:pointer; }
+#voltarBtn, #desfazerBtn{ display:none; color:#fff; border:none; padding:10px; width:100%; border-radius:10px; margin-bottom:10px; cursor:pointer; }
+#voltarBtn{ background:#c0392b; } #desfazerBtn{ background:#f39c12; }
+
+#desfazerBtn {
+  display: none;
+  background: #f1c40f;
+  color: #333;
+  border: none;
+  padding: 6px 10px;
+  font-size: 0.85em;
+  border-radius: 6px;
+  opacity: 0.7;
+  cursor: pointer;
+  transition: opacity 0.3s;
+}
+#desfazerBtn:hover { opacity: 2; }
+
+/* Filtro da Lista */
+.filtro-lista{ background:#fff; padding:10px; border-radius:10px; box-shadow:0 2px 5px rgba(0,0,0,0.08); margin:10px 0; }
+.filtro-grid{ display:grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap:10px; }
+.filtro-lista label{ font-size:.9em; color:#333; }
+.filtro-lista select, .filtro-lista input, .filtro-lista button{ width:100%; padding:8px; border:1px solid #ddd; border-radius:8px; background:#fff; }
+.filtro-actions{ display:flex; gap:10px; margin-top:8px; }
+.btn-primary{ background:#3498db; color:#57c7c1; border:none; }
+.btn-secondary{ background:#ecf0f1; color:#210dd1; border:1px solid #d0d7de; }
+
+table{ width:100%; border-collapse:collapse; background:#fff; border-radius:10px; overflow:hidden; box-shadow:0 2px 5px rgba(0,0,0,0.08); }
+th,td{ border:1px solid #eee; padding:8px; text-align:center; font-size:0.92em; }
+th{ background:#ecf0f1; }
+.excluir{ background:none; border:none; color:#c0392b; font-size:16px; cursor:pointer; }
+
+#menuConta{ text-align:center; margin:10px 0; }
+#menuConta button{ padding:8px 12px; border:none; border-radius:8px; background:#3498db; color:#32867f; cursor:pointer; }
+#opcoesConta,#listaContas{ display:none; background:#fff; border-radius:10px; box-shadow:0 2px 5px rgba(0,0,0,0.2); margin-top:5px; overflow:hidden; }
+#opcoesConta button,#listaContas button{ display:block; width:100%; padding:10px; border:none; background:none; text-align:left; cursor:pointer; }
+#opcoesConta button:hover,#listaContas button:hover{ background:#ecf0f1; }
+
+.dashboard{ background:#fff; padding:10px; border-radius:10px; margin:15px 0; box-shadow:0 2px 5px rgba(0,0,0,0.08); }
+canvas{ max-width:100%; }
+.export-buttons{ display:flex; gap:10px; margin:10px 0; flex-wrap:wrap; }
+.export-buttons button{ flex:1; min-width:120px; padding:10px; border:none; border-radius:8px; cursor:pointer; background:#3498db; color:#fff; font-size:0.95em; }
+.export-buttons button:hover{ background:#2980b9; }
+</style>
+</head>
+<body>
+
+<h1>📘 Livro Caixa – <span id="contaAtual">Principal</span></h1>
+
+<div id="menuConta">
+  <button onclick="toggleMenu()">⚙️ Contas</button>
+  <div id="opcoesConta">
+    <button onclick="mostrarListaContas()">🔄 Trocar Conta</button>
+    <button onclick="novaConta()">➕ Nova Conta</button>
+    <button onclick="editarConta()">✏️ Editar Conta</button>
+    <button onclick="excluirConta()">🗑️ Excluir Conta</button>
+  </div>
+  <div id="listaContas"></div>
+</div>
+
+<!-- Resumo -->
+<div class="resumo">
+  <div>Receitas<br><span id="receitas" class="receita">R$ 0,00</span></div>
+  <div>Despesas<br><span id="despesas" class="despesa">R$ 0,00</span></div>
+  <div>Saldo<br><span id="saldo" class="saldo">R$ 0,00 ⬆️</span></div>
+</div>
+
+<!-- Filtro -->
+<div class="filtro-lista">
+  <label for="modoFiltroLista"><strong>Filtrar lançamentos:</strong></label>
+  <div class="filtro-grid">
+    <div><select id="modoFiltroLista">
+      <option value="mes_atual">Mês atual</option>
+      <option value="mes_escolher">Outro mês</option>
+      <option value="periodo">Período</option>
+      <option value="todos">Todos</option>
+    </select></div>
+    <div id="campoMes" style="display:none;"><input type="month" id="mesEscolhido"></div>
+    <div id="campoInicio" style="display:none;"><input type="date" id="dataInicio"></div>
+    <div id="campoFim" style="display:none;"><input type="date" id="dataFim"></div>
+  </div>
+  <div class="filtro-actions">
+    <button class="btn-primary" id="aplicarFiltro">📌 Aplicar</button>
+    <button class="btn-secondary" id="limparFiltro">🧹 Limpar</button>
+  </div>
+</div>
+
+<!-- Escolha Tipo -->
+<div id="escolhaTipo">
+  <button onclick="selecionarTipo('receita')">💰 Receita</button>
+  <button onclick="selecionarTipo('despesa')">💸 Saída</button>
+</div>
+
+<form id="formTransacao">
+  <input type="text" id="descricao" placeholder="Descrição" required>
+  <input type="number" id="valor" placeholder="Valor" step="0.01" required>
+  <select id="categoria" style="display:none;">
+    <option value="">Selecione Categoria</option>
+    <option>Alimentação</option>
+    <option>Saúde</option>
+    <option>Alugue/Locação</option>
+    <option>Transporte</option>
+    <option>Água e ou Luz</option>
+    <option>Educação</option>
+    <option>Investimento</option>
+    <option>Diversos</option>
+  </select>
+  <button type="submit">Adicionar</button>
+</form>
+
+<button id="voltarBtn" onclick="voltarEscolha()">🔙 Voltar</button>
+<button id="desfazerBtn" onclick="desfazerAcao()">↩️ Desfazer</button>
+
+<!-- Tabela -->
+<table>
+  <thead>
+    <tr>
+      <th>Data / Hora / Descrição</th>
+      <th>Categoria</th>
+      <th>Receita</th>
+      <th>Despesa</th>
+      <th>Ação</th>
+    </tr>
+  </thead>
+  <tbody id="tabelaTransacoes"></tbody>
+</table>
+
+<!-- DASHBOARD -->
+<div class="dashboard">
+  <h3 style="text-align:center;">📊 Evolução do Saldo</h3>
+  <select id="filtroPeriodo" style="width:100%; padding:8px; margin-bottom:10px;">
+    <option value="dia">Dia</option>
+    <option value="semana">Semana</option>
+    <option value="mes" selected>Mês</option>
+    <option value="trimestre">Trimestre</option>
+    <option value="semestre">Semestre</option>
+    <option value="ano">Ano</option>
+  </select>
+  <canvas id="graficoLinha"></canvas>
+</div>
+<div class="dashboard">
+  <h3 style="text-align:center;">💰 Entradas vs Saídas</h3>
+  <canvas id="graficoBarras"></canvas>
+</div>
+<div class="dashboard">
+  <h3 style="text-align:center;">🏆 Top 5 Categorias</h3>
+  <canvas id="graficoTop"></canvas>
+</div>
+
+<div class="export-buttons">
+  <button onclick="exportarPNG()">🖼️ Exportar Gráficos do Dashboard (PNG)</button>
+</div>
+
+<!-- Exportações do Relatório -->
+<div class="export-buttons">
+  <button onclick="exportarCSV()">📑 Exportar CSV</button>
+  <button onclick="exportarPDF()">📄 Exportar PDF</button>
+  <button onclick="exportarXLSX()">📊 Exportar XLSX</button>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
